@@ -55,10 +55,8 @@ function formatDistance(meters) {
 
 async function getJSON(url, options) {
   const opts = { ...options };
-  if (!CROSS_ORIGIN) {
-    // 同域经 ngrok 时绕过其浏览器警告页，保证接口拿到 JSON 而不是提示页 HTML
-    opts.headers = { 'ngrok-skip-browser-warning': '1', ...(options && options.headers) };
-  }
+  // ngrok 免费版会给带浏览器 UA 的请求塞“防滥用”HTML，带这个头才拿到真实 JSON
+  opts.headers = { 'ngrok-skip-browser-warning': '1', ...(options && options.headers) };
   const res = await fetch(url, opts);
   if (!res.ok) {
     throw new Error(`${res.status} ${res.statusText}`);
@@ -140,7 +138,7 @@ function readLimit(fallback) {
       return;
     }
     const storage = tg && tg.CloudStorage;
-    if (!storage) {
+    if (!storage || typeof storage.getItem !== 'function') {
       resolve(fallback);
       return;
     }
@@ -150,15 +148,24 @@ function readLimit(fallback) {
       settled = true;
       resolve(Number(value) > 0 ? Number(value) : fallback);
     };
-    storage.getItem(LIMIT_KEY, (error, value) => finish(error ? fallback : value));
+    try {
+      storage.getItem(LIMIT_KEY, (error, value) => finish(error ? fallback : value));
+    } catch (error) {
+      // 旧版 Telegram 客户端不支持 CloudStorage，直接回退默认值
+      finish(fallback);
+    }
     setTimeout(() => finish(fallback), 1500);
   });
 }
 
 function writeLimit(value) {
   localStorage.setItem(LIMIT_KEY, String(value));
-  if (tg && tg.CloudStorage) {
-    tg.CloudStorage.setItem(LIMIT_KEY, String(value));
+  if (tg && tg.CloudStorage && typeof tg.CloudStorage.setItem === 'function') {
+    try {
+      tg.CloudStorage.setItem(LIMIT_KEY, String(value));
+    } catch (error) {
+      // 忽略不支持 CloudStorage 的客户端
+    }
   }
 }
 
@@ -672,6 +679,12 @@ async function boot() {
 
 boot().catch((error) => {
   console.error(error);
-  showHint(`初始化失败：${error.message}`);
+  const networkIssue = error instanceof TypeError || /Failed to fetch|NetworkError/i.test(error.message);
+  const where = CROSS_ORIGIN ? `API 地址 ${API_BASE}` : '本页面所在域名';
+  showHint(
+    networkIssue
+      ? `初始化失败：无法连接接口（${where}），请检查服务是否运行、config.js 的 API 地址是否正确`
+      : `初始化失败：${error.message}`,
+  );
   setStatus('初始化失败');
 });
