@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <title>附近门店</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="./style.css" />
+  <script src="./config.js"></script>
+</head>
+<body>
+  <div id="map" aria-label="深圳门店地图"></div>
+  <div id="hint" class="hint" role="alert" hidden></div>
+
+  <section class="panel">
+    <header class="panel__head">
+      <div class="panel__row">
+        <h1 class="panel__title">附近门店</h1>
+        <div id="limits" class="chips" role="group" aria-label="显示数量">
+          <button type="button" class="chip" data-limit="3">3</button>
+          <button type="button" class="chip is-active" data-limit="5">5</button>
+          <button type="button" class="chip" data-limit="10">10</button>
+          <button type="button" class="chip" data-limit="20">全部</button>
+        </div>
+      </div>
+      <div class="panel__row">
+        <p id="status" class="panel__status" aria-live="polite">正在获取定位…</p>
+        <button id="manual-toggle" class="link" type="button">手动定位</button>
+      </div>
+    </header>
+
+    <div id="picker" class="picker" hidden>
+      <div class="picker__row">
+        <input
+          id="place-input"
+          class="picker__input"
+          type="search"
+          placeholder="输入地点或坐标，如 深圳北站"
+          enterkeyhint="search"
+          autocomplete="off"
+        />
+        <button id="place-search" class="picker__btn" type="button">搜索</button>
+      </div>
+      <div class="picker__row picker__row--actions">
+        <button id="place-map" class="link" type="button">在地图上点选</button>
+        <button id="place-relocate" class="link" type="button">重新定位</button>
+      </div>
+      <ul id="place-results" class="results" hidden></ul>
+    </div>
+
+    <ol id="list" class="list"></ol>
+  </section>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
