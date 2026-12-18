@@ -403,6 +403,12 @@ async function locate() {
 let placeSearch = null;
 let locateToken = 0;
 
+// 地点搜索由浏览器直连高德，消耗「地点搜索」配额且后端无法计数，只能在前端节流
+const SEARCH_MIN_INTERVAL = 1000;
+const SEARCH_SESSION_CAP = 30;
+let lastSearchAt = 0;
+let searchCount = 0;
+
 function openPicker(message, focus = false) {
   // 用户转向手动定位，作废仍在进行的自动定位
   locateToken += 1;
@@ -437,6 +443,22 @@ function searchPlace(keyword) {
     setStatus('地点搜索不可用，请改用地图点选或输入经纬度');
     return;
   }
+  if (searchCount >= SEARCH_SESSION_CAP) {
+    setStatus(`本次已搜索 ${SEARCH_SESSION_CAP} 次，请直接在地图上点选`);
+    return;
+  }
+  const now = Date.now();
+  if (now - lastSearchAt < SEARCH_MIN_INTERVAL) {
+    setStatus('搜索太快了，请稍等一秒');
+    return;
+  }
+  searchCount += 1;
+  lastSearchAt = now;
+  // 冷却期间禁用按钮，避免连点把配额刷掉
+  el.placeSearchBtn.disabled = true;
+  setTimeout(() => {
+    el.placeSearchBtn.disabled = false;
+  }, SEARCH_MIN_INTERVAL);
   if (!placeSearch) {
     placeSearch = new AMap.PlaceSearch({
       city: '深圳',
@@ -646,7 +668,8 @@ async function boot() {
     tg.expand();
     tg.setHeaderColor('secondary_bg_color');
   }
-  const config = await getJSON(apiUrl('/config'));
+  // /api/config 需要 initData：同域走请求头，跨域由 apiUrl 拼到查询串
+  const config = await getJSON(apiUrl('/config'), CROSS_ORIGIN ? undefined : { headers: authHeaders() });
   applyLimit(await readLimit(config.defaultLimit || DEFAULT_LIMIT));
 
   // 先绑定数量切换，避免定位被卡住时按钮也一起失效
@@ -664,7 +687,7 @@ async function boot() {
   setupPicker();
 
   if (!config.amapKey) {
-    showHint('未配置高德 Key，地图不可用，但仍可查看最近门店列表');
+    showHint(config.mapNotice || '未配置高德 Key，地图不可用，但仍可查看最近门店列表');
     await refresh();
     return;
   }
@@ -679,12 +702,24 @@ async function boot() {
 
 boot().catch((error) => {
   console.error(error);
-  const networkIssue = error instanceof TypeError || /Failed to fetch|NetworkError/i.test(error.message);
+  const message = error.message || '';
+  if (/^401\b/.test(message)) {
+    // 没有有效 initData：普通浏览器直接打开、或签名过期
+    showHint('请从 Telegram 内打开本页面');
+    setStatus('未授权');
+    return;
+  }
+  if (/^429\b/.test(message)) {
+    showHint('请求过于频繁，请稍后重试');
+    setStatus('已限流');
+    return;
+  }
+  const networkIssue = error instanceof TypeError || /Failed to fetch|NetworkError/i.test(message);
   const where = CROSS_ORIGIN ? `API 地址 ${API_BASE}` : '本页面所在域名';
   showHint(
     networkIssue
       ? `初始化失败：无法连接接口（${where}），请检查服务是否运行、config.js 的 API 地址是否正确`
-      : `初始化失败：${error.message}`,
+      : `初始化失败：${message}`,
   );
   setStatus('初始化失败');
 });

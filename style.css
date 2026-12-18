@@ -154,6 +154,12 @@ body {
   cursor: pointer;
 }
 
+/* 搜索按冷却期间禁用，避免连点刷高德「地点搜索」配额 */
+.picker__btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .results {
   max-height: 132px;
   margin: 0;
