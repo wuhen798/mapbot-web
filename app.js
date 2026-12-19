@@ -144,6 +144,8 @@ const INTRO_LINK_RE = /(https?:\/\/[^\s<>"'()（）【】。，；！？、]+|@[
 function introNodes(text) {
   const nodes = [];
   let last = 0;
+  // 带 /g 的正则会被上次 test/matchAll 改动 lastIndex，这里必须归零，否则第一个链接会被跳过
+  INTRO_LINK_RE.lastIndex = 0;
   for (const match of text.matchAll(INTRO_LINK_RE)) {
     const raw = match[0];
     const start = match.index;

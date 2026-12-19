@@ -49,7 +49,10 @@
   function walk(node, style, out) {
     if (node.nodeType === Node.TEXT_NODE) {
       const text = (node.nodeValue || '').replace(/\u00a0/g, ' ');
-      if (text) out.append(wrap(text, style));
+      if (!text) return;
+      // 丢掉 HTML 排版用的空白（纯空白且带换行），否则会凭空多出空行
+      if (/^\s+$/.test(text) && text.includes('\n')) return;
+      out.append(wrap(text, style));
       return;
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return;
@@ -58,6 +61,11 @@
     if (tag === 'BR') {
       out.append(document.createElement('br'));
       return;
+    }
+    const isBlock = BLOCK_TAGS.has(tag);
+    // div/p 这类块级元素在浏览器里是"前后各换一行"，只在后面补 br 会把上一行粘住
+    if (isBlock && out.lastChild && out.lastChild.nodeName !== 'BR') {
+      out.append(document.createElement('br'));
     }
     const next = { ...style };
     if (tag === 'B' || tag === 'STRONG') next.bold = true;
@@ -68,7 +76,9 @@
       if (color) next.color = color;
     }
     for (const child of Array.from(node.childNodes)) walk(child, next, out);
-    if (BLOCK_TAGS.has(tag)) out.append(document.createElement('br'));
+    if (isBlock && out.lastChild && out.lastChild.nodeName !== 'BR') {
+      out.append(document.createElement('br'));
+    }
   }
 
   function fragment(html) {
