@@ -114,10 +114,26 @@ function amapNavUrl(store) {
   return `${NAV_BASE}?${parts.join('&')}`;
 }
 
+// t.me 之类的链接必须用 openTelegramLink，否则会先跳系统浏览器再绕回 Telegram
+function isTelegramLink(url) {
+  try {
+    const host = new URL(url, location.href).hostname.toLowerCase();
+    return host === 't.me' || host === 'telegram.me' || host === 'telegram.dog';
+  } catch (error) {
+    return false;
+  }
+}
+
 function openExternal(url) {
-  if (tg && typeof tg.openLink === 'function') {
-    tg.openLink(url);
-    return;
+  if (tg) {
+    if (isTelegramLink(url) && typeof tg.openTelegramLink === 'function') {
+      tg.openTelegramLink(url);
+      return;
+    }
+    if (typeof tg.openLink === 'function') {
+      tg.openLink(url);
+      return;
+    }
   }
   window.open(url, '_blank', 'noopener');
 }
