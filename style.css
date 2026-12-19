@@ -361,6 +361,12 @@ body {
   white-space: pre-line;
 }
 
+.popup__link {
+  color: #2481cc;
+  text-decoration: underline;
+  word-break: break-all;
+}
+
 .item--empty {
   justify-content: center;
   color: var(--hint);

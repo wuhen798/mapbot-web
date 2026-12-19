@@ -122,6 +122,33 @@ function openExternal(url) {
   window.open(url, '_blank', 'noopener');
 }
 
+// 简介里的网页链接和 @用户名转成可点链接；Telegram 内必须走 openLink，否则会被拦
+const INTRO_LINK_RE = /(https?:\/\/[^\s<>"'()（）【】。，；！？、]+|@[A-Za-z0-9_]{5,32})/g;
+
+function introNodes(text) {
+  const nodes = [];
+  let last = 0;
+  for (const match of text.matchAll(INTRO_LINK_RE)) {
+    const raw = match[0];
+    const start = match.index;
+    if (start > last) nodes.push(document.createTextNode(text.slice(last, start)));
+    const href = raw.startsWith('@') ? `https://t.me/${raw.slice(1)}` : raw;
+    const link = document.createElement('a');
+    link.className = 'popup__link';
+    link.href = href;
+    link.textContent = raw;
+    link.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openExternal(href);
+    });
+    nodes.push(link);
+    last = start + raw.length;
+  }
+  if (last < text.length) nodes.push(document.createTextNode(text.slice(last)));
+  return nodes;
+}
+
 /* ---------- 数量设置 ---------- */
 
 function applyLimit(value) {
@@ -414,7 +441,7 @@ function storePopupContent(store) {
   if (store.intro) {
     const intro = document.createElement('p');
     intro.className = 'popup__intro';
-    intro.textContent = store.intro;
+    intro.append(...introNodes(store.intro));
     box.append(intro);
   }
 
