@@ -29,6 +29,8 @@ const state = {
   map: null,
   limit: DEFAULT_LIMIT,
   markers: new Map(),
+  storeById: new Map(),
+  activeId: null,
   me: null,
   meGcj: null,
   userDot: null,
@@ -193,6 +195,9 @@ async function initMap(config) {
       '地图选点',
     );
   });
+  // 缩放/平移后屏幕间距变化，需要重新避让店名
+  state.map.on('zoomend', scheduleLayout);
+  state.map.on('moveend', scheduleLayout);
 }
 
 function createMarkerContent(store) {
@@ -211,6 +216,7 @@ function createMarkerContent(store) {
 }
 
 function setActiveMarker(storeId) {
+  state.activeId = storeId;
   for (const [id, marker] of state.markers) {
     const element = marker.__el;
     if (element) {
@@ -218,6 +224,100 @@ function setActiveMarker(storeId) {
     }
     marker.setzIndex(id === storeId ? 160 : 120);
   }
+  scheduleLayout();
+}
+
+/* ---------- 店名避让：距离太近时把店名错开方位，仍冲突就只留圆点 ---------- */
+
+const LABEL_VARIANTS = ['', 'down', 'left', 'right'];
+const PIN_OVERLAP_PX = 14; // 圆点屏幕距离小于该值即视为重叠，点击时轮换
+
+let layoutPending = false;
+
+function scheduleLayout() {
+  if (layoutPending) return;
+  layoutPending = true;
+  requestAnimationFrame(() => {
+    layoutPending = false;
+    layoutMarkers();
+  });
+}
+
+function markerPoint(store) {
+  if (!state.map || !store) return null;
+  const pixel = state.map.lngLatToContainer([store.lon, store.lat]);
+  if (!pixel) return null;
+  return { x: pixel.getX(), y: pixel.getY() };
+}
+
+function labelRect(x, y, w, h, variant) {
+  if (variant === 'down') return { l: x - w / 2, r: x + w / 2, t: y + 6, b: y + 6 + h };
+  if (variant === 'left') return { l: x - 14 - w, r: x - 14, t: y - 8 - h / 2, b: y - 8 + h / 2 };
+  if (variant === 'right') return { l: x + 14, r: x + 14 + w, t: y - 8 - h / 2, b: y - 8 + h / 2 };
+  return { l: x - w / 2, r: x + w / 2, t: y - 18 - h, b: y - 18 };
+}
+
+function rectsHit(a, b) {
+  return a.l < b.r + 2 && a.r > b.l - 2 && a.t < b.b + 2 && a.b > b.t - 2;
+}
+
+function applyLabelVariant(element, variant) {
+  element.classList.remove('marker--down', 'marker--left', 'marker--right', 'marker--hide-label');
+  if (variant === 'hide-label') element.classList.add('marker--hide-label');
+  else if (variant) element.classList.add(`marker--${variant}`);
+}
+
+function layoutMarkers() {
+  if (!state.map) return;
+  const items = [];
+  for (const [id, marker] of state.markers) {
+    const point = markerPoint(state.storeById.get(id));
+    if (!point || !marker.__el) continue;
+    const el = marker.__el;
+    const label = el.querySelector('.marker__label');
+    // 店名宽度只量一次，隐藏后 offsetWidth 会变成 0
+    if (!el.__labelW && label && label.offsetWidth) {
+      el.__labelW = label.offsetWidth;
+      el.__labelH = label.offsetHeight || 17;
+    }
+    items.push({ id, marker, x: point.x, y: point.y });
+  }
+  // 选中店优先占默认位置，其余按屏幕位置自上而下排
+  items.sort((a, b) => {
+    if (a.id === state.activeId) return -1;
+    if (b.id === state.activeId) return 1;
+    return a.y - b.y || a.x - b.x;
+  });
+
+  const placed = [];
+  for (const item of items) {
+    const el = item.marker.__el;
+    const w = el.__labelW || 64;
+    const h = el.__labelH || 17;
+    let chosen = 'hide-label';
+    for (const variant of LABEL_VARIANTS) {
+      const rect = labelRect(item.x, item.y, w, h, variant);
+      if (!placed.some((other) => rectsHit(rect, other))) {
+        chosen = variant;
+        placed.push(rect);
+        break;
+      }
+    }
+    applyLabelVariant(el, chosen);
+  }
+}
+
+function overlappingGroup(storeId) {
+  const base = markerPoint(state.storeById.get(storeId));
+  if (!base) return [storeId];
+  const group = [storeId];
+  for (const id of state.markers.keys()) {
+    if (id === storeId) continue;
+    const point = markerPoint(state.storeById.get(id));
+    if (!point) continue;
+    if (Math.hypot(point.x - base.x, point.y - base.y) <= PIN_OVERLAP_PX) group.push(id);
+  }
+  return group;
 }
 
 async function loadStores() {
@@ -238,10 +338,24 @@ async function loadStores() {
       setTimeout(() => {
         state.suppressMapClick = false;
       }, 300);
+      const group = overlappingGroup(store.id);
+      if (group.length > 1) {
+        // 同一位置有多家店：按 id 排序轮流切换，否则永远只能点到最上层那家
+        const sorted = [...group].sort();
+        const nextId = sorted[(sorted.indexOf(store.id) + 1) % sorted.length];
+        const nextStore = state.storeById.get(nextId);
+        if (nextStore) {
+          focusStore(nextStore);
+          setStatus(`此处共 ${group.length} 家门店，再点一次切换`);
+          return;
+        }
+      }
       focusStore(store);
     });
     state.markers.set(store.id, marker);
+    state.storeById.set(store.id, store);
   }
+  scheduleLayout();
 }
 
 function drawUser({ lng, lat }) {
@@ -318,6 +432,7 @@ function resizeMap() {
   // 列表渲染会撑高底部面板、压缩地图容器，高德画布不会自动跟随，必须手动 resize
   if (state.map && typeof state.map.resize === 'function') {
     state.map.resize();
+    scheduleLayout();
   }
 }
 

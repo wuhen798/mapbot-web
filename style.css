@@ -369,6 +369,7 @@ body {
 }
 
 .marker {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -400,6 +401,33 @@ body {
   background: radial-gradient(circle at 35% 30%, #5aa7f8, #2f80ed 70%);
   box-shadow: 0 0 0 2px #ffffff, 0 2px 6px rgba(23, 71, 128, 0.35);
   transition: transform 0.15s ease, background 0.15s ease;
+}
+
+/* 标记拥挤时店名换方位：圆点始终锚定真实坐标，只挪店名 */
+.marker--down .marker__label {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.marker--left .marker__label,
+.marker--right .marker__label {
+  position: absolute;
+  bottom: 50%;
+  transform: translateY(50%);
+}
+
+.marker--left .marker__label {
+  right: calc(100% + 6px);
+}
+
+.marker--right .marker__label {
+  left: calc(100% + 6px);
+}
+
+.marker--hide-label .marker__label {
+  display: none;
 }
 
 .marker__pin::after {
