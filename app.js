@@ -165,6 +165,19 @@ function introNodes(text) {
   return nodes;
 }
 
+// 富文本清洗后的片段里，逐个文本节点做链接转换（保留外层加粗/颜色等格式）
+function linkifyFragment(fragment) {
+  const walker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
+  const texts = [];
+  while (walker.nextNode()) texts.push(walker.currentNode);
+  for (const node of texts) {
+    const value = node.nodeValue || '';
+    INTRO_LINK_RE.lastIndex = 0;
+    if (!INTRO_LINK_RE.test(value)) continue;
+    node.replaceWith(...introNodes(value));
+  }
+}
+
 /* ---------- 数量设置 ---------- */
 
 function applyLimit(value) {
@@ -457,7 +470,12 @@ function storePopupContent(store) {
   if (store.intro) {
     const intro = document.createElement('p');
     intro.className = 'popup__intro';
-    intro.append(...introNodes(store.intro));
+    // 简介是受限富文本：先按白名单重建 DOM，再把文本节点里的链接变成可点链接
+    const fragment = window.RichIntro
+      ? RichIntro.fragment(store.intro)
+      : document.createTextNode(store.intro);
+    linkifyFragment(fragment);
+    intro.append(fragment);
     box.append(intro);
   }
 
@@ -793,7 +811,8 @@ function renderList(stores) {
 
     const meta = document.createElement('p');
     meta.className = 'item__meta';
-    meta.textContent = store.addr || store.intro || '—';
+    const introText = store.intro && window.RichIntro ? RichIntro.text(store.intro) : store.intro;
+    meta.textContent = store.addr || introText || '—';
 
     const distance = document.createElement('span');
     distance.className = 'item__dist';
